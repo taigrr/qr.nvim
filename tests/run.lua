@@ -1019,6 +1019,54 @@ test("to_lines_inverted flips colors", function()
   assert_neq(normal[1], inverted[1])
 end)
 
+test("half blocks encode all four vertical pixel pairs exactly", function()
+  local bm = require("qr.bitmap").Bitmap.new(4)
+  local render = require("qr.render")
+  bm:set(0, 0, 1)
+  bm:set(1, 1, 1)
+  bm:set(0, 2, 1)
+  bm:set(1, 2, 1)
+  assert_table_eq(render.to_lines(bm, 0), { "▀▄█ ", "    " })
+  assert_table_eq(render.to_lines_inverted(bm, 0), { "▄▀ █", "████" })
+end)
+
+test("odd bitmap rows use light padding below the final module", function()
+  local bm = require("qr.bitmap").Bitmap.new(3)
+  local render = require("qr.render")
+  bm:set(2, 0, 1)
+  bm:set(2, 2, 1)
+  assert_table_eq(render.to_lines(bm, 0), { "   ", "▀ ▀" })
+  assert_table_eq(render.to_lines_inverted(bm, 0), { "███", "▄█▄" })
+end)
+
+test("odd quiet zones align modules and return independent pixel snapshots", function()
+  local bm = require("qr.bitmap").Bitmap.new(2)
+  local render = require("qr.render")
+  bm:set(0, 0, 1)
+  bm:set(1, 1, 1)
+  assert_table_eq(render.to_lines(bm, 1), { " ▄  ", "  ▀ " })
+  assert_table_eq(render.to_lines_inverted(bm, 1), { "█▀██", "██▄█" })
+  local pixels = render.to_pixel_table(bm, 1)
+  assert_eq(pixels.width, 4)
+  assert_eq(pixels.height, 4)
+  local expected = {
+    { 0, 0, 0, 0 },
+    { 0, 1, 0, 0 },
+    { 0, 0, 1, 0 },
+    { 0, 0, 0, 0 },
+  }
+  for row = 1, #expected do
+    assert_table_eq(pixels.pixels[row], expected[row], "pixel row " .. row)
+  end
+  pixels.pixels[1][1] = 1
+  assert_eq(pixels.pixels[4][1], 0, "quiet-zone rows must not alias")
+  pixels.pixels[2][2] = 0
+  assert_eq(bm:get(0, 0), 1, "snapshot mutation must not alter bitmap")
+  bm:set(1, 1, 0)
+  assert_eq(pixels.pixels[3][3], 1, "bitmap mutation must not alter snapshot")
+  assert_eq(render.to_pixel_table(bm, 1).pixels[3][3], 0, "new snapshot reflects bitmap")
+end)
+
 --------------------------------------------------------------------------------
 -- TEST: integration (end-to-end)
 --------------------------------------------------------------------------------
