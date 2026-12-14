@@ -1329,6 +1329,72 @@ if has_nvim_api then
     close_extra_windows(base_windows)
   end)
 
+  local function with_backdrop_float(check)
+    reset_modules()
+    local original_colors = vim.o.termguicolors
+    local original_normal = vim.api.nvim_get_hl(0, { name = "Normal" })
+    local base_windows = vim.api.nvim_list_wins()
+    vim.o.termguicolors = true
+    vim.api.nvim_set_hl(0, "Normal", { bg = "#123456" })
+    local qr_float
+    local ok, err = pcall(function()
+      qr_float = require("qr.float").Float.open({ "QR" }, "cleanup")
+      assert_truthy(qr_float.backdrop_win, "test must exercise a real backdrop")
+      check(qr_float)
+    end)
+    if qr_float then
+      qr_float:close()
+    end
+    vim.wait(100, function()
+      return not qr_float or not vim.api.nvim_buf_is_valid(qr_float.buf)
+    end)
+    close_extra_windows(base_windows)
+    vim.o.termguicolors = original_colors
+    vim.api.nvim_set_hl(0, "Normal", original_normal)
+    assert_truthy(ok, err)
+  end
+
+  local function assert_float_closed(qr_float)
+    assert_truthy(
+      vim.wait(1000, function()
+        return not vim.api.nvim_win_is_valid(qr_float.win)
+          and not vim.api.nvim_win_is_valid(qr_float.backdrop_win)
+          and not vim.api.nvim_buf_is_valid(qr_float.buf)
+          and not vim.api.nvim_buf_is_valid(qr_float.backdrop_buf)
+      end),
+      "closing must release both windows and both scratch buffers"
+    )
+  end
+
+  test("closing a float repeatedly releases its backdrop and buffers", function()
+    with_backdrop_float(function(qr_float)
+      qr_float:close()
+      qr_float:close()
+      assert_float_closed(qr_float)
+      qr_float:close()
+      vim.wait(20, function()
+        return false
+      end)
+    end)
+  end)
+
+  test("externally closing the QR window cleans up its backdrop", function()
+    with_backdrop_float(function(qr_float)
+      vim.api.nvim_win_close(qr_float.win, true)
+      assert_float_closed(qr_float)
+    end)
+  end)
+
+  for _, key in ipairs({ "q", "<Esc>" }) do
+    test(key .. " closes the QR float and backdrop", function()
+      with_backdrop_float(function(qr_float)
+        local input = vim.api.nvim_replace_termcodes(key, true, false, true)
+        vim.api.nvim_feedkeys(input, "xt", false)
+        assert_float_closed(qr_float)
+      end)
+    end)
+  end
+
   test("QR command warns instead of opening for empty input", function()
     reset_modules()
     local qr = require("qr")
