@@ -1294,6 +1294,62 @@ if has_nvim_api then
     close_extra_windows(base_windows)
   end)
 
+  test("QR command uses exactly the requested line range", function()
+    reset_modules()
+    local qr = require("qr")
+    qr.setup({ keymap = false })
+    local original_show = qr.show
+    local original_buf = vim.api.nvim_get_current_buf()
+    local buf = vim.api.nvim_create_buf(false, true)
+    local actual_text, actual_opts
+    local original_notify = vim.notify
+    local warnings = {}
+    vim.notify = function(message, level)
+      warnings[#warnings + 1] = { message = message, level = level }
+    end
+    qr.show = function(text, opts)
+      actual_text, actual_opts = text, opts
+    end
+
+    local ok, err = pcall(function()
+      vim.api.nvim_set_current_buf(buf)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "excluded", "你好", "", "last selected", "excluded too" })
+      vim.cmd("2,4QR")
+      assert_eq(actual_text, "你好\n\nlast selected", "range must preserve Unicode, blank lines and newlines")
+      assert_eq(actual_opts.ec_level, qr.config.ec_level)
+
+      assert_eq(#warnings, 0)
+      vim.cmd("3QR")
+      assert_eq(#warnings, 1)
+      assert_truthy(warnings[1].message:match("Usage: :QR"))
+      assert_eq(warnings[1].level, vim.log.levels.WARN)
+      assert_eq(actual_text, "你好\n\nlast selected", "blank range should not call show")
+    end)
+    qr.show = original_show
+    vim.notify = original_notify
+    vim.api.nvim_set_current_buf(original_buf)
+    vim.api.nvim_buf_delete(buf, { force = true })
+    assert_truthy(ok, err)
+  end)
+
+  test("QR command arguments take precedence over a supplied range", function()
+    reset_modules()
+    local qr = require("qr")
+    qr.setup({ keymap = false })
+    local original_show = qr.show
+    local actual_text
+    qr.show = function(text)
+      actual_text = text
+    end
+
+    local ok, err = pcall(function()
+      vim.cmd("1QR explicit text with spaces")
+      assert_eq(actual_text, "explicit text with spaces")
+    end)
+    qr.show = original_show
+    assert_truthy(ok, err)
+  end)
+
   test("floating QR window clamps to small editors", function()
     reset_modules()
     local float = require("qr.float")
